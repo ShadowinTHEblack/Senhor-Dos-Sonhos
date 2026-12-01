@@ -128,7 +128,7 @@ responder_pergunta(Rodada, IdJogador, Valor) :-
 revelar_respostas(ListaRespostas) :-
     rodada_atual(R),
     findall(
-        json([jogador_id=Id, nome=Nome, valor=Val]),
+        _{jogador_id: Id, nome: Nome, valor: Val},
         (
             jogador(Id, Nome, _, ativo, _, _),
             (resposta_rodada(R, Id, Val) -> true ; Val = '-')
@@ -155,7 +155,6 @@ processar_votacao(Votos, Resposta) :-
         ->  true
         ;   SegundoMax = 0
         ),
-        % Exige maioria absoluta (> metade dos votos totais, vencendo abstencoes e empates)
         (   VotosMax * 2 > TotalEleitores,
             VotosMax > SegundoMax
         ->  aplicar_sono_por_voto(MaisVotado, Msg),
@@ -176,7 +175,6 @@ contar_votos_validos(Votos, Contagem) :-
         length(Sub, Qtd)
     ), Contagem).
 
-% Quem recebe a maioria absoluta na votacao eh colocado em Sono Permanente
 aplicar_sono_por_voto(Alvo, Msg) :-
     retract(jogador(Alvo, Nome, Papel, ativo, Attrs, Hist)),
     assertz(jogador(Alvo, Nome, Papel, morto_sono_eterno, Attrs, Hist)),
@@ -199,15 +197,15 @@ habilidade_detetive_investigar(IdDet, IdAlvo, DadosAlvo) :-
     format(atom(Nota), 'R~w - Investigou ~w: ~w, ~w, ~w, ~w, ~w', [R, NomeAlvo, Loc, Acao, Hora, Prof, Item]),
     retract(jogador(IdDet, NomeDet, detetive, StatusDet, AttrsDet, HistDet)),
     assertz(jogador(IdDet, NomeDet, detetive, StatusDet, AttrsDet, [Nota | HistDet])),
-    DadosAlvo = json([
-        id=IdAlvo,
-        nome=NomeAlvo,
-        localizacao=Loc,
-        acao=Acao,
-        horario=Hora,
-        profissao=Prof,
-        item=Item
-    ]).
+    DadosAlvo = _{
+        id: IdAlvo,
+        nome: NomeAlvo,
+        localizacao: Loc,
+        acao: Acao,
+        horario: Hora,
+        profissao: Prof,
+        item: Item
+    }.
 
 habilidade_detetive_prender(IdDet, Opcao, IdAlvo) :-
     jogador(IdDet, _, detetive, StatusDet, _, _),
@@ -261,43 +259,43 @@ verificar_vitoria(Vencedor) :-
     ).
 
 % --- CONSULTAS DE ESTADO ---
-estado_publico(JsonEstado) :-
+estado_publico(Estado) :-
     rodada_atual(R),
     horario_atual(H),
     modo_votacao(MV),
     verificar_vitoria(Venc),
     findall(
-        json([id=Id, nome=Nome, status=Status]),
+        _{id: Id, nome: Nome, status: Status},
         jogador(Id, Nome, _, Status, _, _),
         JogadoresPub
     ),
     findall(
-        json([rodada=REv, mensagem=MsgEv]),
+        _{rodada: REv, mensagem: MsgEv},
         historico_publico(REv, MsgEv),
         HistPub
     ),
-    JsonEstado = json([
-        rodada=R,
-        horario=H,
-        modo_votacao=MV,
-        vencedor=Venc,
-        jogadores=JogadoresPub,
-        historico_publico=HistPub
-    ]).
+    Estado = _{
+        rodada: R,
+        horario: H,
+        modo_votacao: MV,
+        vencedor: Venc,
+        jogadores: JogadoresPub,
+        historico_publico: HistPub
+    }.
 
-estado_jogador(Id, JsonJogador) :-
+estado_jogador(Id, JogadorDict) :-
     jogador(Id, Nome, Papel, Status, attrs(Loc, Acao, Hora, Prof, Item), Hist),
-    JsonJogador = json([
-        id=Id,
-        nome=Nome,
-        papel=Papel,
-        status=Status,
-        atributos=json([
-            localizacao=Loc,
-            acao=Acao,
-            horario=Hora,
-            profissao=Prof,
-            item=Item
-        ]),
-        historico_privado=Hist
-    ]).
+    JogadorDict = _{
+        id: Id,
+        nome: Nome,
+        papel: Papel,
+        status: Status,
+        atributos: _{
+            localizacao: Loc,
+            acao: Acao,
+            horario: Hora,
+            profissao: Prof,
+            item: Item
+        },
+        historico_privado: Hist
+    }.
