@@ -1,0 +1,50 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Senhor dos Sonhos — Mestre / Espectador</title>
+  <link rel="stylesheet" href="/assets/css/mestre.css">
+</head>
+<body>
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h1 id="tituloSala">Carregando sala...</h1>
+        <span class="badge" id="rodadaBadge">Rodada: -</span>
+        <span class="badge" id="horarioBadge">Horário: --:--</span>
+        <span class="badge" id="faseBadge">Fase: -</span>
+        <span class="badge" id="vencedorBadge">Status: -</span>
+        <div style="margin-top: 10px;">
+          <button id="btnIniciar" onclick="iniciarPartida()">Iniciar Partida</button>
+          <button id="btnVotacao" onclick="abrirVotacao()" style="display:none; background:#0ea5e9;">Abrir Votação</button>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2>Categoria / Ordem da Rodada</h2>
+        <p id="categoriaBox" style="font-size: 18px; color: #93c5fd;">Aguardando...</p>
+      </div>
+
+      <div class="card">
+        <h2>Respostas Reveladas (após todos responderem)</h2>
+        <div id="respostasBox">Nenhuma resposta revelada ainda.</div>
+      </div>
+
+      <div class="card">
+        <h2>Histórico Público & Eventos</h2>
+        <div id="historicoBox"></div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Participantes</h2>
+        <div id="jogadoresBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <script src="/assets/js/mestre.js" defer></script>
+</body>
+</html>

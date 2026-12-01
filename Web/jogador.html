@@ -1,0 +1,165 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Senhor dos Sonhos — Card do Jogador</title>
+  <link rel="stylesheet" href="/assets/css/jogador.css">
+</head>
+
+<body>
+  <div class="app">
+    <div id="avisoBloqueio" class="bloqueio">
+      <h3>Participante já escolhido</h3>
+      <p id="textoBloqueio">Este jogador já está conectado em outro dispositivo.</p>
+      <button onclick="window.location='/'">Voltar para Salas</button>
+    </div>
+
+    <div id="conteudoPrincipal">
+      <div id="bannerVitoria" class="banner-fim" style="display:none;">
+        <h2 id="tituloVitoria" style="margin:0 0 6px 0; color:#fde047;">Fim de Jogo</h2>
+        <div id="textoVitoria" style="font-size:14px; color:#f8fafc; line-height:1.45;"></div>
+      </div>
+
+      <div class="char-card">
+        <div class="card-header-bar">
+          <div class="role-title" id="nomeJogador">Conectando...</div>
+          <div class="role-pill" id="pillPapel">Aguardando</div>
+        </div>
+
+        <div class="art-frame">
+          <div id="cardVerso" class="card-verso">
+            <div class="sigilo">🌙</div>
+            <div><strong>Carta Oculta (19:00)</strong></div>
+            <div style="font-size:13px; margin-top:4px; color:#cbd5e1;">
+              Seu papel e seus atributos serão revelados assim que o Mestre iniciar a partida.
+            </div>
+          </div>
+          <img id="imgPapel" src="" alt="Ilustração do papel" />
+        </div>
+
+        <div class="meta-strip">
+          <span id="metaRodada">Sala de Espera</span>
+          <span id="metaHorario">🕒 19:00</span>
+          <span id="metaStatus">aguardando</span>
+        </div>
+
+        <div id="atributosBox"></div>
+        <div class="card-quote" id="frasePapel">Aguardando os demais sonhadores entrarem...</div>
+
+        <button id="btnAbrirDossie" class="btn-dossie" style="display:none;" onclick="abrirModalDossie()">
+          🔎 Ver Investigados (0/2)
+        </button>
+      </div>
+
+      <!-- Painel do Minigame Infinito Animado -->
+      <div class="card" id="painelTask" style="display:none;">
+        <div style="display:flex; justify-content:space-between; align-items:center;">
+          <h3 id="taskTitulo" style="margin:0; color:#e9d5ff;">Minigame do Cenário</h3>
+          <span style="font-size:11px; color:#93c5fd; font-weight:700;">MODO INFINITO</span>
+        </div>
+        <p id="taskInstrucao" style="font-size:13px; color:#cbd5e1; margin:6px 0 8px 0;"></p>
+
+        <div class="mg-hud">
+          <span style="color:#fde047;">⭐ Pontos: <span id="mgPontos">0</span></span>
+          <span style="color:#4ade80;">🔥 Combo: <span id="mgCombo">0</span>x</span>
+          <span style="color:#c4b5fd;">🏆 Recorde: <span id="mgRecorde">0</span></span>
+        </div>
+
+        <div class="mg-canvas-wrap">
+          <canvas id="mgCanvas" width="420" height="170"></canvas>
+        </div>
+
+        <div id="mgRunasBox" class="mg-runas-grid" style="display:none;"></div>
+        <button id="mgAcaoBtn" onclick="acionarBotaoMinigame()" style="display:none;">⚡ EXECUTAR AÇÃO</button>
+        <div id="mgFlash" class="mg-flash"></div>
+      </div>
+
+      <div class="card" id="painelHabilidades" style="display:none;">
+        <h3>Habilidades do Senhor dos Sonhos</h3>
+        <div id="feedbackSD" style="display:none; margin-bottom:8px;"></div>
+        <button id="btnPularHab" onclick="pularHabilidade()">Seguir para a Pergunta (sem usar habilidade)</button>
+
+        <div id="blocoSono">
+          <h4 style="margin-top: 14px;">Sono Permanente (1x — alvo dorme e seu item vira Pegador de Sonhos na próxima
+            rodada)</h4>
+          <select id="alvoSono"></select>
+          <button id="btnUsarSono" onclick="usarSono()">Colocar em Sono Eterno</button>
+        </div>
+
+        <div id="blocoSabotagem">
+          <h4 style="margin-top: 14px;">Sabotagem (1x — não altera profissão)</h4>
+          <select id="alvoSab"></select>
+          <select id="attrSab" onchange="atualizarOpcoesSabotagem()">
+            <option value="localizacao">Localização</option>
+            <option value="acao">Ação</option>
+            <option value="horario">Horário (janela atual)</option>
+            <option value="item">Item</option>
+          </select>
+          <select id="valSab"></select>
+          <button id="btnUsarSab" onclick="usarSabotagem()">Aplicar Sabotagem</button>
+        </div>
+      </div>
+
+      <div class="card" id="painelResposta" style="display:none;">
+        <h3>Responder Ordem do Mestre</h3>
+        <p id="ordemTexto"></p>
+        <select id="respostaSelect"></select>
+        <div id="dicaResposta" class="dica"></div>
+        <button id="btnEnviarResp" onclick="enviarResposta()">Confirmar Resposta</button>
+        <div id="feedbackResposta" style="display:none;"></div>
+      </div>
+
+      <div class="card" id="painelVotacao" style="display:none;">
+        <h3>Votação</h3>
+        <select id="alvoVoto"></select>
+        <button id="btnEnviarVoto" onclick="enviarVoto()">Confirmar Voto</button>
+        <p id="statusVoto" style="margin-bottom:0; color:#4ade80; font-weight:600;"></p>
+      </div>
+
+      <div class="card" id="painelFechamento" style="display:none;">
+        <h3>Habilidades do Detetive (Fechamento)</h3>
+        <div id="feedbackDetetive" style="display:none;"></div>
+
+        <h4 id="tituloInvDet">1. Investigar Suspeito (máx. 2 na partida)</h4>
+        <select id="alvoInv"></select>
+        <button id="btnInvestigar" onclick="investigar()">Investigar Alvo</button>
+
+        <h4 style="margin-top: 16px;">2. Decisão de Prisão</h4>
+        <select id="opcaoPrisao" onchange="alternarSelectPrisao()">
+          <option value="manter_ou_nao_alterar">Não alterar / manter situação</option>
+          <option value="prender">Prender suspeito escolhido (apenas quem ainda não está preso)</option>
+          <option value="libertar">Libertar preso atual</option>
+        </select>
+        <select id="alvoPrisao" style="display:none;"></select>
+        <button id="btnConcluirFech" onclick="concluirFechamento()">Confirmar Decisão e Avançar Rodada</button>
+      </div>
+
+      <div class="card" id="cardHistRodadas" style="display:none;">
+        <h3>Histórico das Rodadas</h3>
+        <div id="histRodadasBox"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Modal com o retrato exato da rodada em que cada suspeito foi investigado -->
+  <div id="modalDossie" class="modal-overlay" onclick="if(event.target === this) fecharModalDossie()">
+    <div class="modal-card">
+      <div style="display:flex; justify-content:space-between; align-items:center;">
+        <h3 style="margin:0;">🔎 Investigados (Máx. 2)</h3>
+        <button style="width:auto; padding:6px 12px; margin:0; background:#334155;"
+          onclick="fecharModalDossie()">Fechar</button>
+      </div>
+      <p style="font-size:12px; color:#94a3b8; margin-top:6px;">
+        Cada investigação registra apenas os atributos do participante na rodada em que foi investigado.
+      </p>
+      <div id="conteudoModalDossie"></div>
+    </div>
+  </div>
+
+  <script src="/assets/js/minigames.js"></script>
+  <script src="/assets/js/jogador.js"></script>
+</body>
+
+</html>

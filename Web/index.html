@@ -1,0 +1,53 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Senhor dos Sonhos — Salas</title>
+    <link rel="stylesheet" href="/assets/css/index.css">
+</head>
+
+<body>
+    <div class="container">
+        <h1>Senhor dos Sonhos</h1>
+        <p>19:00 às 07:00 no mundo dos sonhos — Crie uma sala ou entre para jogar/espectar.</p>
+
+        <div class="card">
+            <h2>Criar Nova Sala</h2>
+            <label>Nome da sala</label>
+            <input id="nomeSala" value="Sala Escola 01" />
+
+            <label>Cenário</label>
+            <select id="cenarioSala">
+                <option value="escola" selected>Escola</option>
+            </select>
+
+            <label>Modo de votação</label>
+            <select id="modoVoto">
+                <option value="publica" selected>Votação Pública</option>
+                <option value="secreta">Votação Secreta</option>
+            </select>
+
+            <label>5 Jogadores</label>
+            <div class="row">
+                <input id="j1" value="Ana" />
+                <input id="j2" value="Bruno" />
+                <input id="j3" value="Carla" />
+                <input id="j4" value="Diego" />
+                <input id="j5" value="Eva" />
+            </div>
+
+            <button onclick="criarSala()">Criar Sala</button>
+        </div>
+
+        <div class="card">
+            <h2>Salas Disponíveis</h2>
+            <div id="listaSalas">Carregando...</div>
+        </div>
+    </div>
+
+    <script src="/assets/js/index.js" defer></script>
+</body>
+
+</html>
