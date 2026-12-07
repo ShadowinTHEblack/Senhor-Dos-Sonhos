@@ -47,7 +47,25 @@
         </div>
     </div>
 
-    <script src="/assets/js/index.js" defer></script>
-</body>
+    <div id="modalEntrar" class="modal-overlay" style="display:none;">
+      <div class="modal-card">
+        <h3 id="modalEntrarTitulo">Entrar na Sala</h3>
+        <p style="color:#94a3b8; font-size:13px; margin-bottom:16px;">Escolha seu gênero para <span id="modalEntrarNome"></span></p>
+        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+          <button class="btn-genero" data-genero="masculino">
+            <div style="font-size:28px;">🧑</div>
+            <div>Masculino</div>
+          </button>
+          <button class="btn-genero" data-genero="feminino">
+            <div style="font-size:28px;">👩</div>
+            <div>Feminino</div>
+          </button>
+        </div>
+        <p id="erroEntrar" style="color:#f87171; font-size:12px; min-height:16px; text-align:center; margin-top:8px;"></p>
+        <button id="btnConfirmarEntrar" onclick="confirmarEntrar()" style="margin-top:16px; width:100%;">Confirmar e Entrar</button>
+      </div>
+    </div>
 
+    <script src="/assets/js/index.js?v=6" defer></script>
+</body>
 </html>

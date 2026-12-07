@@ -16,6 +16,25 @@
       <button onclick="window.location='/'">Voltar para Salas</button>
     </div>
 
+    <div id="modalGenero" class="modal-overlay" style="display:none;">
+      <div class="modal-card">
+        <h3>Escolha seu gênero</h3>
+        <p style="color:#94a3b8; font-size:13px; margin-bottom:16px;">Isso define a ilustração da sua carta de papel.</p>
+        <div style="display:flex; gap:12px; justify-content:center; flex-wrap:wrap;">
+          <button class="btn-genero" data-genero="masculino">
+            <div style="font-size:28px;">🧑</div>
+            <div>Masculino</div>
+          </button>
+          <button class="btn-genero" data-genero="feminino">
+            <div style="font-size:28px;">👩</div>
+            <div>Feminino</div>
+          </button>
+        </div>
+        <p id="erroGenero" style="color:#f87171; font-size:12px; min-height:16px; text-align:center; margin-top:8px;"></p>
+        <button id="btnConfirmarGenero" onclick="confirmarGenero()" style="margin-top:16px; width:100%;">Confirmar e Entrar</button>
+      </div>
+    </div>
+
     <div id="conteudoPrincipal">
       <div id="bannerVitoria" class="banner-fim" style="display:none;">
         <h2 id="tituloVitoria" style="margin:0 0 6px 0; color:#fde047;">Fim de Jogo</h2>
@@ -158,8 +177,7 @@
     </div>
   </div>
 
-  <script src="/assets/js/minigames.js"></script>
-  <script src="/assets/js/jogador.js"></script>
+  <script src="/assets/js/minigames.js?v=17"></script>
+  <script src="/assets/js/jogador.js?v=17"></script>
 </body>
-
 </html>

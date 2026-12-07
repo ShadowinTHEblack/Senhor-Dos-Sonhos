@@ -134,11 +134,17 @@ async function atualizar(forcar = false) {
   if (!salaId) return;
   if (!forcar && document.hidden) return;
 
+  // Garante que o botão de iniciar esteja visível no lobby (fallback visual)
+  const btnIniciar = document.getElementById("btnIniciar");
+  if (btnIniciar) btnIniciar.style.display = "inline-block";
+
   try {
     const res = await fetch(`/api/sala/${salaId}/estado`);
     const data = await res.json();
     if (!data.ok) {
       mostrarAvisoMestre(data.erro || "Sala não encontrada.", true);
+      // Mesmo com erro, garante que o botão está visível no lobby
+      if (btnIniciar) btnIniciar.style.display = "inline-block";
       return;
     }
 
@@ -183,9 +189,32 @@ async function atualizar(forcar = false) {
       }
     }
 
+// Helper seguro para contar jogadores conectados (suporta objeto, array ou null)
+    function contarConectados(sala) {
+      const jo = sala?.jogadores_ocupados;
+      if (!jo) return 0;
+      if (typeof jo === "number") return jo; // já é um contador
+      if (Array.isArray(jo)) return jo.length;
+      if (typeof jo === "object") return Object.keys(jo).length;
+      return 0;
+    }
+
     const btnIniciar = document.getElementById("btnIniciar");
     if (btnIniciar) {
-      btnIniciar.style.display = s.iniciada ? "none" : "inline-block";
+      const iniciada = (s && s.iniciada === true);
+      btnIniciar.style.display = iniciada ? "none" : "inline-block";
+      // Se não iniciada, verifica se todos os 5 jogadores entraram
+      const conectados = contarConectados(s);
+      const total = s.total_jogadores ?? 5;
+      if (!iniciada) {
+        if (conectados >= total) {
+          btnIniciar.disabled = false;
+          btnIniciar.innerText = "Iniciar Partida";
+        } else {
+          btnIniciar.disabled = true;
+          btnIniciar.innerText = `Aguardando jogadores (${conectados}/${total})`;
+        }
+      }
     }
 
     const btnVotacao = document.getElementById("btnVotacao");
@@ -198,7 +227,13 @@ async function atualizar(forcar = false) {
       if (s.fase === "encerrada") {
         catBox.innerText = s.mensagem_fim || "Partida encerrada.";
       } else if (!s.iniciada) {
-        catBox.innerText = "Aguardando todos os jogadores entrarem para iniciar...";
+        const conectados = contarConectados(s);
+        const total = s.total_jogadores ?? 5;
+        if (conectados >= total) {
+          catBox.innerText = "Todos os 5 jogadores conectados. Pronto para iniciar!";
+        } else {
+          catBox.innerText = `Aguardando jogadores entrarem (${conectados}/${total} conectados)...`;
+        }
       } else {
         catBox.innerText = `Atributo sorteado: ${formatarTexto(s.categoria_sorteada).toUpperCase()}`;
       }
@@ -276,7 +311,72 @@ async function atualizar(forcar = false) {
         }
       }
     }
+
+    // 4. Indicador de pendências (respostas/votos faltando)
+    const pendBox = document.getElementById("pendenciasBox");
+    const pendList = document.getElementById("pendenciasLista");
+    if (pendBox && pendList && s.iniciada && s.fase !== "encerrada") {
+      const jogadoresAtivos = (p.jogadores || []).filter(j => j.status === "ativo");
+      let pendenciasHtml = "";
+      if (s.fase === "pergunta") {
+        const jaResponderam = new Set(Object.keys(s.respostas_enviadas || {}));
+        const faltando = jogadoresAtivos.filter(j => !jaResponderam.has(String(j.id)));
+        if (faltando.length) {
+          pendenciasHtml += "<li>📝 Resposta: " + faltando.map(j => j.nome).join(", ") + "</li>";
+        }
+      }
+      if (s.fase === "votacao") {
+        const jaVotaram = new Set(Object.keys(s.votos_enviados || {}));
+        const faltando = jogadoresAtivos.filter(j => !jaVotaram.has(String(j.id)));
+        if (faltando.length) {
+          pendenciasHtml += "<li>🗳️ Voto: " + faltando.map(j => j.nome).join(", ") + "</li>";
+        }
+      }
+      if (s.fase === "habilidades") {
+        // SD pode estar decidindo habilidade
+        const sd = jogadoresAtivos.find(j => {
+          const meta = (s.jogadores_meta || []).find(m => m.id === j.id);
+          return meta && meta.papel === "senhor_dos_sonhos";
+        });
+        if (sd) {
+          pendenciasHtml += "<li>🌙 Habilidade SD: " + sd.nome + "</li>";
+        }
+      }
+      if (s.fase === "fechamento") {
+        const det = jogadoresAtivos.find(j => {
+          const meta = (s.jogadores_meta || []).find(m => m.id === j.id);
+          return meta && meta.papel === "detetive";
+        });
+        if (det) {
+          pendenciasHtml += "<li>🔍 Fechamento Detetive: " + det.nome + "</li>";
+        }
+      }
+      if (pendenciasHtml) {
+        pendBox.style.display = "block";
+        pendList.innerHTML = pendenciasHtml;
+      } else {
+        pendBox.style.display = "none";
+      }
+    }
   } catch (_) {}
+}
+
+async function copiarConvite() {
+  if (!salaId) return;
+  const url = `${window.location.origin}/jogador?sala=${salaId}`;
+  try {
+    await navigator.clipboard.writeText(url);
+    mostrarAvisoMestre("Link da sala copiado para a área de transferência!", false);
+  } catch (_) {
+    // Fallback para navegadores sem clipboard API
+    const input = document.createElement("input");
+    input.value = url;
+    document.body.appendChild(input);
+    input.select();
+    document.execCommand("copy");
+    document.body.removeChild(input);
+    mostrarAvisoMestre("Link da sala copiado!", false);
+  }
 }
 
 atualizar(true);

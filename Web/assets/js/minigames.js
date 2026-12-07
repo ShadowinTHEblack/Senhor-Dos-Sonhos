@@ -45,6 +45,25 @@ const MinigameEngine = (() => {
 
     // reflexo
     reflexoAlvo: null,
+
+    // relogio_onirico
+    relogioPonteiros: [],
+    relogioSequencia: [],
+    relogioIndice: 0,
+    relogioTempo: 0,
+    relogioMostrando: false,
+
+    // alibi_fragmentado
+    alibiPistas: [],
+    alibiOrdem: [],
+    alibiArrastando: null,
+    alibiOffsetX: 0,
+    alibiOffsetY: 0,
+
+    // filtro_pesadelos
+    filtroItens: [],
+    filtroTempo: 0,
+    filtroSpawnTimer: 0,
   };
 
   function el(id) {
@@ -215,6 +234,56 @@ const MinigameEngine = (() => {
     };
   }
 
+  // --- MODO: RELÓGIO ONÍRICO ---
+  function iniciarRelogioOnirico() {
+    const horarios = ["19:00", "21:00", "23:00", "01:00", "03:00", "05:00", "07:00"].sort(() => Math.random() - 0.5);
+    state.relogioSequencia = horarios.slice(0, 4);
+    state.relogioIndice = 0;
+    state.relogioTempo = 3.0;
+    state.relogioMostrando = true;
+    state.relogioPonteiros = state.relogioSequencia.map((h, i) => ({
+      horario: h,
+      angulo: (i * 90) + Math.random() * 45 - 22.5,
+      correto: false,
+    }));
+    setTimeout(() => { state.relogioMostrando = false; }, 3000);
+  }
+
+  // --- MODO: ÁLIBI FRAGMENTADO ---
+  function iniciarAlibiFragmentado() {
+    const pistas = [
+      { texto: "📚 Livro caiu na biblioteca às 21:24", hora: "21:24", ordem: 1 },
+      { texto: "🧪 Frasco quebrou no laboratório às 23:48", hora: "23:48", ordem: 2 },
+      { texto: "👣 Passos no pátio às 02:12", hora: "02:12", ordem: 3 },
+      { texto: "💡 Lanterna acesa na enfermaria às 04:36", hora: "04:36", ordem: 4 },
+    ];
+    state.alibiPistas = [...pistas].sort(() => Math.random() - 0.5);
+    state.alibiOrdem = [];
+    state.alibiArrastando = null;
+  }
+
+  // --- MODO: FILTRO DE PESADELOS ---
+  function spawnFiltroItem() {
+    const isSonho = Math.random() < 0.6;
+    const simbolosSonho = ["✨", "🌟", "💫", "🌈", "☁️"];
+    const simbolosPesadelo = ["👻", "💀", "🕷️", "🌪️", "🔥"];
+    state.filtroItens.push({
+      x: 30 + Math.random() * 360,
+      y: -30,
+      vx: (Math.random() - 0.5) * 2,
+      vy: 1.5 + Math.random() * 1.5,
+      r: 24,
+      simbolo: isSonho ? simbolosSonho[Math.floor(Math.random() * simbolosSonho.length)] : simbolosPesadelo[Math.floor(Math.random() * simbolosPesadelo.length)],
+      ehSonho: isSonho,
+    });
+  }
+  function iniciarFiltroPesadelos() {
+    state.filtroItens = [];
+    state.filtroTempo = 30.0;
+    state.filtroSpawnTimer = 0;
+    for (let i = 0; i < 4; i++) spawnFiltroItem();
+  }
+
   function acionarBotaoPrincipal() {
     if (!state.ativo) return;
     if (state.modo === "calibrar" || state.modo === "pulso") {
@@ -341,7 +410,99 @@ const MinigameEngine = (() => {
           spawnReflexo();
         }
       }
+
+      // --- MODO: RELÓGIO ONÍRICO ---
+      if (state.modo === "relogio_onirico" && !state.relogioMostrando) {
+        for (let i = 0; i < state.relogioPonteiros.length; i++) {
+          const p = state.relogioPonteiros[i];
+          const cx = 210;
+          const cy = 85;
+          const dist = Math.hypot(mx - cx, my - cy);
+          if (dist <= 60 && dist >= 25) {
+            // Verificar se clicou no ângulo correto (aproximadamente)
+            const angulo = Math.atan2(my - cy, mx - cx);
+            const diff = Math.abs(angulo - p.angulo);
+            if (diff < 0.3 || Math.abs(diff - Math.PI * 2) < 0.3) {
+              if (!p.correto) {
+                p.correto = true;
+                state.relogioIndice++;
+                registrarAcerto(cx, cy, `Ponteiro ${state.relogioIndice}/4 alinhado!`);
+                if (state.relogioIndice >= state.relogioPonteiros.length) {
+                  registrarAcerto(210, 85, "Relógio decifrado!", 20);
+                  setTimeout(iniciarRelogioOnirico, 800);
+                }
+              }
+            }
+          }
+        }
+      }
+
+      // --- MODO: ÁLIBI FRAGMENTADO ---
+      if (state.modo === "alibl_fragmentado") {
+        for (let i = 0; i < state.alibiPistas.length; i++) {
+          const p = state.alibiPistas[i];
+          const px = 40 + (i % 2) * 180;
+          const py = 40 + Math.floor(i / 2) * 60;
+          if (mx >= px && mx <= px + 160 && my >= py && my <= py + 45) {
+            state.alibiArrastando = { idx: i, offsetX: mx - px, offsetY: my - py };
+            return;
+          }
+        }
+      }
+
+      // --- MODO: FILTRO DE PESADELOS ---
+      if (state.modo === "filtro_pesadelos") {
+        for (let i = state.filtroItens.length - 1; i >= 0; i--) {
+          const item = state.filtroItens[i];
+          if (Math.hypot(mx - item.x, my - item.y) <= item.r + 8) {
+            state.filtroItens.splice(i, 1);
+            spawnFiltroItem();
+            if (item.ehSonho) {
+              registrarAcerto(item.x, item.y, `Sonho lúcido ${item.simbolo} capturado!`);
+            } else {
+              registrarErro(item.x, item.y, `Pesadelo ${item.simbolo} tocou você!`);
+            }
+            return;
+          }
+        }
+      }
+
+    }); // fecha pointerdown
+
+    // pointermove para arrastar pistas no álibi fragmentado
+    canvas.addEventListener("pointermove", (ev) => {
+      if (!state.ativo || state.modo !== "alibl_fragmentado" || !state.alibiArrastando) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = (ev.clientX - rect.left) * (420 / rect.width);
+      const my = (ev.clientY - rect.top) * (170 / rect.height);
+      state.alibiArrastando.offsetX = mx - (40 + (state.alibiArrastando.idx % 2) * 180);
+      state.alibiArrastando.offsetY = my - (40 + Math.floor(state.alibiArrastando.idx / 2) * 60);
     });
+
+    // pointerup para soltar pistas no álibi fragmentado
+    canvas.addEventListener("pointerup", (ev) => {
+      if (!state.ativo || state.modo !== "alibl_fragmentado" || !state.alibiArrastando) return;
+      const rect = canvas.getBoundingClientRect();
+      const mx = (ev.clientX - rect.left) * (420 / rect.width);
+      const my = (ev.clientY - rect.top) * (170 / rect.height);
+
+      const idx = state.alibiArrastando.idx;
+      const pista = state.alibiPistas[idx];
+      const dropped = false;
+
+      // Verificar se soltou em algum slot
+      for (let slot = 0; slot < 4; slot++) {
+        const sx = 40 + (slot % 2) * 180;
+        const sy = 40 + Math.floor(slot / 2) * 60;
+        if (mx >= sx && mx <= sx + 160 && my >= sy && my <= sy + 45) {
+          state.alibiOrdem[slot] = idx;
+          break;
+        }
+      }
+
+      state.alibiArrastando = null;
+    });
+
   }
 
   function loop() {
@@ -486,6 +647,171 @@ const MinigameEngine = (() => {
         ctx.lineWidth = 2;
         ctx.stroke();
       }
+    } else if (state.modo === "relogio_onirico") {
+      // Atualizar timer
+      if (state.relogioMostrando) {
+        state.relogioTempo -= 0.016;
+        if (state.relogioTempo <= 0) state.relogioMostrando = false;
+      }
+      state.relogioTempo -= 0.016;
+      if (state.relogioTempo <= 0 && state.relogioIndice < state.relogioPonteiros.length) {
+        registrarErro(210, 85, "Tempo esgotado!");
+        setTimeout(iniciarRelogioOnirico, 800);
+      }
+
+      // Desenhar relógio
+      ctx.fillStyle = "#e9d5ff";
+      ctx.font = "bold 14px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText(state.relogioMostrando ? "MEMORIZE A ORDEM DOS PONTEIROS:" : `TOQUE NO PONTEIRO ${state.relogioIndice + 1}: ${state.relogioPonteiros[state.relogioIndice]?.horario || ""}`, 210, 28);
+
+      // Desenhar relógio central
+      const cx = 210, cy = 85, raio = 55;
+      ctx.beginPath();
+      ctx.arc(cx, cy, raio, 0, Math.PI * 2);
+      ctx.fillStyle = "rgba(30, 41, 59, 0.5)";
+      ctx.fill();
+      ctx.strokeStyle = "#a855f7";
+      ctx.lineWidth = 3;
+      ctx.stroke();
+
+      // Marcadores de horas
+      for (let h = 0; h < 12; h++) {
+        const ang = (h * Math.PI * 2 / 12) - Math.PI / 2;
+        const x1 = cx + Math.cos(ang) * (raio - 10);
+        const y1 = cy + Math.sin(ang) * (raio - 10);
+        const x2 = cx + Math.cos(ang) * (raio - 2);
+        const y2 = cy + Math.sin(ang) * (raio - 2);
+        ctx.beginPath();
+        ctx.moveTo(x1, y1);
+        ctx.lineTo(x2, y2);
+        ctx.strokeStyle = "#64748b";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+      }
+
+      // Desenhar ponteiros
+      state.relogioPonteiros.forEach((p, i) => {
+        const ang = p.angulo;
+        const len = raio - 15;
+        const x = cx + Math.cos(ang) * len;
+        const y = cy + Math.sin(ang) * len;
+        ctx.beginPath();
+        ctx.moveTo(cx, cy);
+        ctx.lineTo(x, y);
+        ctx.strokeStyle = p.correto ? "#4ade80" : "#fde047";
+        ctx.lineWidth = 4;
+        ctx.lineCap = "round";
+        ctx.stroke();
+        // Ponteiro
+        ctx.beginPath();
+        ctx.arc(x, y, 6, 0, Math.PI * 2);
+        ctx.fillStyle = p.correto ? "#4ade80" : "#fde047";
+        ctx.fill();
+      });
+
+      // Timer
+      if (!state.relogioMostrando) {
+        ctx.fillStyle = state.relogioTempo > 5 ? "#4ade80" : "#ef4444";
+        ctx.fillRect(70, 145, 280 * Math.max(0, state.relogioTempo / 10), 8);
+      }
+
+    } else if (state.modo === "alibl_fragmentado") {
+      // Desenhar pistas arrastáveis
+      state.alibiPistas.forEach((p, i) => {
+        const px = 40 + (i % 2) * 180;
+        const py = 40 + Math.floor(i / 2) * 60;
+        const isDragging = state.alibiArrastando && state.alibiArrastando.idx === i;
+        const dx = isDragging ? (state.alibiArrastando.offsetX) : 0;
+        const dy = isDragging ? (state.alibiArrastando.offsetY) : 0;
+
+        ctx.fillStyle = isDragging ? "rgba(56, 189, 248, 0.3)" : "#1e293b";
+        ctx.strokeStyle = isDragging ? "#38bdf8" : "#6366f1";
+        ctx.lineWidth = 2;
+        ctx.beginPath();
+        ctx.roundRect(px + dx, py + dy, 160, 45, 8);
+        ctx.fill();
+        ctx.stroke();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "12px system-ui";
+        ctx.textAlign = "left";
+        ctx.fillText(p.texto, px + 8 + dx, py + 24 + dy);
+      });
+
+      // Slots de destino
+      for (let slot = 0; slot < 4; slot++) {
+        const sx = 40 + (slot % 2) * 180;
+        const sy = 40 + Math.floor(slot / 2) * 60;
+        ctx.strokeStyle = "#334155";
+        ctx.lineWidth = 2;
+        ctx.setLineDash([6, 4]);
+        ctx.beginPath();
+        ctx.roundRect(sx, sy, 160, 45, 8);
+        ctx.stroke();
+        ctx.setLineDash([]);
+
+        ctx.fillStyle = "#64748b";
+        ctx.font = "11px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText(`Slot ${slot + 1}`, sx + 80, sy + 28);
+      }
+
+      // Verificar se completou
+      if (state.alibiOrdem.length >= 4) {
+        const correto = state.alibiOrdem.every((idx, i) => state.alibiPistas[idx].ordem === i + 1);
+        if (correto) {
+          registrarAcerto(210, 85, "Álibi reconstruído!", 20);
+          setTimeout(iniciarAlibiFragmentado, 800);
+        } else {
+          registrarErro(210, 85, "Ordem incorreta!");
+          state.alibiOrdem = [];
+        }
+      }
+
+    } else if (state.modo === "filtro_pesadelos") {
+      state.filtroTempo -= 0.016;
+      state.filtroSpawnTimer -= 0.016;
+
+      if (state.filtroSpawnTimer <= 0) {
+        spawnFiltroItem();
+        state.filtroSpawnTimer = 0.8 + Math.random() * 0.6;
+      }
+
+      if (state.filtroTempo <= 0) {
+        registrarAcerto(210, 85, "Filtro concluído!", 15);
+        setTimeout(iniciarFiltroPesadelos, 800);
+      }
+
+      // Mover e desenhar itens
+      state.filtroItens.forEach(item => {
+        item.y += item.vy;
+        item.x += item.vx;
+
+        // Desenhar item
+        ctx.fillStyle = item.ehSonho ? "rgba(34, 197, 94, 0.9)" : "rgba(239, 68, 68, 0.9)";
+        ctx.beginPath();
+        ctx.arc(item.x, item.y, item.r, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.strokeStyle = item.ehSonho ? "#86efac" : "#fca5a5";
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = "#f8fafc";
+        ctx.font = "20px system-ui";
+        ctx.textAlign = "center";
+        ctx.fillText(item.simbolo, item.x, item.y + 7);
+      });
+
+      // Timer
+      ctx.fillStyle = state.filtroTempo > 5 ? "#4ade80" : "#ef4444";
+      ctx.fillRect(70, 145, 280 * Math.max(0, state.filtroTempo / 30), 8);
+
+      ctx.fillStyle = "#cbd5e1";
+      ctx.font = "12px system-ui";
+      ctx.textAlign = "center";
+      ctx.fillText("Toque em ✨ 🌟 💫 | Evite 👻 💀 🕷️", 210, 165);
+
     }
 
     for (let i = state.bursts.length - 1; i >= 0; i--) {
@@ -523,12 +849,22 @@ const MinigameEngine = (() => {
       parar();
       return;
     }
-    registrarEventosCanvas();
+    try {
+      registrarEventosCanvas();
+    } catch (e) {
+      console.warn('[minigames.js] registrarEventosCanvas falhou:', e);
+    }
     state.salaId = salaId;
     state.jogadorId = jogadorId;
 
     const painel = el("painelTask");
-    if (painel) painel.style.display = "block";
+    if (painel) {
+      painel.style.display = "block";
+      painel.style.visibility = "visible";
+      painel.style.opacity = "1";
+    } else {
+      console.error('[minigames.js] painelTask não encontrado no DOM');
+    }
     if (el("taskTitulo")) el("taskTitulo").innerText = taskInfo.titulo || "Minigame";
     if (el("taskInstrucao")) el("taskInstrucao").innerText = taskInfo.instrucao || "";
     state.recorde = Math.max(state.recorde, Number(taskInfo.pontos || 0));
@@ -566,6 +902,12 @@ const MinigameEngine = (() => {
       iniciarCifra();
     } else if (modo === "reflexo") {
       spawnReflexo();
+    } else if (modo === "relogio_onirico") {
+      iniciarRelogioOnirico();
+    } else if (modo === "alibl_fragmentado") {
+      iniciarAlibiFragmentado();
+    } else if (modo === "filtro_pesadelos") {
+      iniciarFiltroPesadelos();
     } else {
       state.particulas = [];
       for (let i = 0; i < 6; i++) spawnParticulaPoeira();

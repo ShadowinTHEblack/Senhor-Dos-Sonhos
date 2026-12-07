@@ -33,7 +33,7 @@ class PrologRoomPool:
             return self._ports_by_room[room_id]
         port = next(self._ports)
         script = (self.prolog_dir / "servidor_prolog.pl").as_posix()
-        goal = f"consult('{script}'), iniciar_servidor_prolog({port})"
+        goal = f"consult('{script}'), iniciar_servidor_prolog({port}), thread_get_message(_)"
         process = subprocess.Popen(
             ["swipl", "-q", "-g", goal], cwd=self.prolog_dir,
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,

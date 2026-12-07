@@ -245,14 +245,14 @@ avancar_rodada(NovoHorario) :-
         retractall(horario_atual(_)), assertz(horario_atual('07:00'))
     ).
 
+% Nova regra: vitória só é decidida no amanhecer (após rodada 5 / 07:00)
+% Se SD estiver morto_sono_eterno ou preso antes da rodada 5, jogo continua até o final
 verificar_vitoria(Vencedor) :-
     jogador(_, _, senhor_dos_sonhos, StatusSD, _, _),
     findall(Id, (jogador(Id, _, Papel, ativo, _, _), Papel \== senhor_dos_sonhos), BonsAtivos),
     rodada_atual(R),
-    (   StatusSD == morto_sono_eterno
-    ->  Vencedor = sonhadores
-    ;   BonsAtivos == []
-    ->  (StatusSD == preso -> Vencedor = sonhadores ; Vencedor = senhor_dos_sonhos)
+    (   BonsAtivos == []
+    ->  (StatusSD == ativo -> Vencedor = senhor_dos_sonhos ; Vencedor = sonhadores)
     ;   R > 5
     ->  (StatusSD \== ativo -> Vencedor = sonhadores ; Vencedor = senhor_dos_sonhos)
     ;   Vencedor = em_andamento

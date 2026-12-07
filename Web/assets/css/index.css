@@ -79,4 +79,54 @@
             flex: 1;
             min-width: 140px;
         }
-    
+
+        .player-input {
+            display: flex;
+            gap: 8px;
+            flex: 1;
+            min-width: 180px;
+        }
+        .player-input input { flex: 1; }
+        .player-input select { width: 120px; }
+
+        .modal-overlay {
+            position: fixed;
+            inset: 0;
+            background: rgba(0,0,0,0.7);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+            padding: 20px;
+        }
+        .modal-card {
+            background: #1e293b;
+            border: 1px solid #334155;
+            border-radius: 16px;
+            padding: 24px;
+            max-width: 400px;
+            width: 100%;
+            box-shadow: 0 20px 40px rgba(0,0,0,0.4);
+        }
+        .modal-card h3 { margin: 0 0 8px 0; color: #f8fafc; }
+        .modal-card p { margin: 0 0 16px 0; }
+        .btn-genero {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            gap: 8px;
+            padding: 16px 24px;
+            border: 2px solid #334155;
+            background: #0f172a;
+            color: #cbd5e1;
+            border-radius: 12px;
+            cursor: pointer;
+            transition: all 0.2s;
+            min-width: 120px;
+        }
+        .btn-genero:hover { border-color: #6366f1; color: #f8fafc; }
+        .btn-genero.selecionado {
+            border-color: #6366f1;
+            background: rgba(99, 102, 241, 0.2);
+            color: #a5b4fc;
+        }

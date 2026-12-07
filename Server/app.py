@@ -26,7 +26,18 @@ PROLOG_DIR = str(PROLOG_PATH)
 WEB_DIR = str(WEB_PATH)
 IMG_DIR = os.path.join(WEB_DIR, "img")
 
+from flask.json.provider import DefaultJSONProvider
+
+
+class SetJSONProvider(DefaultJSONProvider):
+    def default(self, o):
+        if isinstance(o, set):
+            return list(o)
+        return super().default(o)
+
+
 app = Flask(__name__, static_folder=WEB_DIR)
+app.json = SetJSONProvider(app)
 HTTP_SESSION = requests.Session()
 
 SALAS = {}
@@ -46,8 +57,11 @@ def _sala_prolog_atual() -> str:
     return sala_id
 
 
-def prolog_acao(payload: dict) -> dict:
-    return PROLOG_POOL.post(_sala_prolog_atual(), "/api/acao", payload)
+def prolog_acao(payload: dict, sala: dict | None = None) -> dict:
+    res = PROLOG_POOL.post(_sala_prolog_atual(), "/api/acao", payload)
+    if sala is not None and res.get("ok") and payload.get("tipo") != "iniciar_partida":
+        sincronizar_status_prolog(sala)
+    return res
 
 
 def prolog_estado_publico() -> dict:
@@ -80,6 +94,27 @@ def obter_preso_atual(sala: dict, pub: dict) -> dict | None:
             }
     return None
 
+
+
+
+def sincronizar_status_prolog(sala: dict) -> None:
+    """Sincroniza o status de cada jogador na sala com o estado real do Prolog."""
+    try:
+        pub = prolog_estado_publico()
+    except Exception:
+        return
+    status_map = {}
+    for p in pub.get("jogadores", []):
+        try:
+            status_map[int(p["id"])] = p.get("status", "ativo")
+        except (ValueError, TypeError, KeyError):
+            continue
+    for j in sala.get("jogadores", []):
+        jid = j.get("id")
+        if jid in status_map:
+            j["status"] = status_map[jid]
+        elif "status" not in j:
+            j["status"] = "ativo"
 
 def garantir_registro_rodada(sala: dict, rodada: int) -> dict:
     regs = sala.setdefault("registros_rodadas", {})
@@ -230,12 +265,25 @@ def sincronizar_sd_com_evento_prolog(sala: dict, pub: dict, rodada: int):
             break
 
 
-def montar_jogadores_iniciais(cenario_id: str, nomes: list[str]) -> list[dict]:
+def montar_jogadores_iniciais(cenario_id: str, jogadores_input: list) -> list[dict]:
     cen = obter_cenario(cenario_id)
-    nomes_limpos = [n.strip() for n in nomes if n.strip()]
-    while len(nomes_limpos) < 5:
-        nomes_limpos.append(f"Jogador {len(nomes_limpos) + 1}")
-    nomes_limpos = nomes_limpos[:5]
+    
+    # Normalizar entrada: pode ser lista de strings ou lista de dicts com nome/genero
+    jogadores_normalizados = []
+    for j in jogadores_input:
+        if isinstance(j, str):
+            jogadores_normalizados.append({"nome": j.strip(), "genero": "masculino"})
+        elif isinstance(j, dict):
+            nome = j.get("nome", "").strip()
+            genero = j.get("genero", "masculino")
+            if genero not in ("masculino", "feminino"):
+                genero = "masculino"
+            if nome:
+                jogadores_normalizados.append({"nome": nome, "genero": genero})
+    
+    while len(jogadores_normalizados) < 5:
+        jogadores_normalizados.append({"nome": f"Jogador {len(jogadores_normalizados) + 1}", "genero": "masculino"})
+    jogadores_normalizados = jogadores_normalizados[:5]
 
     papeis = ["senhor_dos_sonhos", "detetive", "sonhador", "sonhador", "sonhador"]
     random.shuffle(papeis)
@@ -250,9 +298,11 @@ def montar_jogadores_iniciais(cenario_id: str, nomes: list[str]) -> list[dict]:
         prof, loc, acao, item = perfis[idx]
         papel = papeis[idx]
         item_real = cen["item_especial_sd"] if papel == "senhor_dos_sonhos" else item
+        jdata = jogadores_normalizados[idx]
         jogadores.append({
             "id": idx + 1,
-            "nome": nomes_limpos[idx],
+            "nome": jdata["nome"],
+            "genero": jdata["genero"],
             "papel": papel,
             "localizacao": loc,
             "acao": acao,
@@ -282,15 +332,11 @@ def gerar_mensagem_encerramento(sala: dict, vencedor: str, motivo: str) -> str:
     local_str = cen["artigo_local"]
 
     if vencedor == "sonhadores":
-        if motivo == "votacao":
+        # Vitória dos sonhadores só acontece no amanhecer (após rodada 5)
+        if motivo in ("votacao", "detetive", "amanhecer"):
             return (
-                f"Fim do Pesadelo! A escolha da maioria estava certa: {sd_nome} (Senhor dos Sonhos) "
-                f"foi colocado(a) para dormir pela votação e {local_str} despertou!"
-            )
-        if motivo == "detetive":
-            return (
-                f"Amanheceu (07:00) — Investigação certeira! O suspeito mantido sob custódia pelo Detetive "
-                f"era {sd_nome} (Senhor dos Sonhos), e todos em {local_str} conseguiram acordar!"
+                f"Amanheceu (07:00) — O Senhor dos Sonhos foi neutralizado! {sd_nome} (Senhor dos Sonhos) "
+                f"estava impedido e todos em {local_str} conseguiram acordar!"
             )
         return (
             f"O feitiço se desfez! {sd_nome} (Senhor dos Sonhos) foi neutralizado(a) "
@@ -315,26 +361,23 @@ def avaliar_vitoria_partida(sala: dict, pub: dict, rodada_atual: int) -> tuple[s
     sd_meta = next((j for j in sala["jogadores"] if j["papel"] == "senhor_dos_sonhos"), None)
     st_sd = status_por_id.get(sd_meta["id"], "ativo") if sd_meta else "ativo"
 
-    # Se o Senhor dos Sonhos foi colocado para dormir (sono eterno), os Sonhadores vencem imediatamente
-    if st_sd == "morto_sono_eterno":
-        return "sonhadores", sala.get("motivo_prisao_sd") or "votacao"
-
-    # Se nao resta nenhum jogador do bem ativo (todos dormindo ou presos), o SD vence imediatamente
+    # Se nao resta nenhum jogador do bem ativo (todos dormindo ou presos)
     bons_ativos = [
         j for j in sala["jogadores"]
         if j["papel"] != "senhor_dos_sonhos" and status_por_id.get(j["id"], "ativo") == "ativo"
     ]
     if len(bons_ativos) == 0:
-        if st_sd == "preso":
-            return "sonhadores", sala.get("motivo_prisao_sd") or "detetive"
-        return "senhor_dos_sonhos", "dominacao"
+        if st_sd == "ativo":
+            return "senhor_dos_sonhos", "dominacao"
+        return "sonhadores", sala.get("motivo_prisao_sd") or "detetive"
 
     # Ao concluir as 5 rodadas jogaveis (07:00), avalia se o SD esta preso ou livre
     if rodada_atual > TOTAL_RODADAS_JOGAVEIS:
         if st_sd in ("preso", "morto_sono_eterno"):
-            return "sonhadores", sala.get("motivo_prisao_sd") or "detetive"
+            return "sonhadores", "amanhecer"
         return "senhor_dos_sonhos", "amanhecer"
 
+    # Antes da rodada 5, o jogo nunca termina, mesmo se SD estiver preso ou dormindo
     return "em_andamento", ""
 
 
@@ -376,7 +419,7 @@ def api_salas():
                     "cenario": s["cenario"],
                     "modo_votacao": s["modo_votacao"],
                     "iniciada": s["iniciada"],
-                    "jogadores": [{"id": j["id"], "nome": j["nome"]} for j in s["jogadores"]],
+                    "jogadores": [{"id": j["id"], "nome": j["nome"], "genero": j.get("genero", "masculino")} for j in s["jogadores"]],
                     "ocupados": list(limpar_ocupacoes_expiradas(s).keys()),
                 }
                 for s in SALAS.values()
@@ -388,9 +431,9 @@ def api_salas():
     nome_sala = dados.get("nome", f"Sala {sala_id}").strip() or f"Sala {sala_id}"
     cenario = str(dados.get("cenario", "escola")).lower()
     modo_votacao = dados.get("modo_votacao", "publica")
-    nomes = dados.get("jogadores", ["Ana", "Bruno", "Carla", "Diego", "Eva"])
+    jogadores_input = dados.get("jogadores", ["Ana", "Bruno", "Carla", "Diego", "Eva"])
 
-    jogadores = montar_jogadores_iniciais(cenario, nomes)
+    jogadores = montar_jogadores_iniciais(cenario, jogadores_input)
     sala = {
         "id": sala_id,
         "prolog_port": None,
@@ -445,6 +488,33 @@ def sair_jogador(sala_id):
     return jsonify({"ok": True})
 
 
+@app.route("/api/sala/<sala_id>/entrar", methods=["POST"])
+def entrar_jogador(sala_id):
+    with SALAS_LOCK:
+        sala = SALAS.get(sala_id.upper())
+        if not sala:
+            return jsonify({"ok": False, "erro": "Sala nao encontrada."}), 404
+        if sala.get("iniciada"):
+            return jsonify({"ok": False, "erro": "Partida ja iniciada."}), 400
+        dados = request.get_json(force=True) or {}
+        jid = int(dados.get("jogador_id", 0))
+        genero = dados.get("genero", "masculino")
+        token_req = dados.get("token", "")
+        if genero not in ("masculino", "feminino"):
+            genero = "masculino"
+        jogador = next((j for j in sala["jogadores"] if j["id"] == jid), None)
+        if not jogador:
+            return jsonify({"ok": False, "erro": "Jogador invalido."}), 400
+        ocupados = sala.setdefault("jogadores_ocupados", {})
+        if str(jid) in ocupados:
+            atual = ocupados[str(jid)]
+            if isinstance(atual, dict) and atual.get("token") != token_req:
+                return jsonify({"ok": False, "ocupado": True, "erro": "Este participante ja foi escolhido por outro jogador."}), 409
+        ocupados[str(jid)] = {"token": token_req, "visto_em": time.time(), "genero": genero}
+        jogador["genero"] = genero
+    return jsonify({"ok": True})
+
+
 @app.route("/api/sala/<sala_id>/iniciar", methods=["POST"])
 def iniciar_sala(sala_id):
     with SALAS_LOCK:
@@ -452,14 +522,19 @@ def iniciar_sala(sala_id):
         if not sala:
             return jsonify({"ok": False, "erro": "Sala nao encontrada."}), 404
 
+        # Verificar se todos os 5 jogadores entraram
+        ocupados = sala.get("jogadores_ocupados", {})
+        if len(ocupados) < 5:
+            return jsonify({"ok": False, "erro": f"Todos os 5 jogadores devem entrar antes de iniciar. Atualmente {len(ocupados)}/5 jogadores conectados."}), 400
+
         try:
             sala["prolog_port"] = PROLOG_POOL.start_room(sala["id"])
         except Exception as exc:
             return jsonify({"ok": False, "erro": str(exc)}), 503
 
         cenario_id = sala.get("cenario", "escola")
-        nomes_atuais = [j["nome"] for j in sala["jogadores"]]
-        jogadores_sorteados = montar_jogadores_iniciais(cenario_id, nomes_atuais)
+        jogadores_atuais = [{"nome": j["nome"], "genero": j.get("genero", "masculino")} for j in sala["jogadores"]]
+        jogadores_sorteados = montar_jogadores_iniciais(cenario_id, jogadores_atuais)
         historia_intro = criar_historia_introducao(cenario_id, jogadores_sorteados)
         sala["jogadores"] = jogadores_sorteados
 
@@ -467,7 +542,7 @@ def iniciar_sala(sala_id):
             "tipo": "iniciar_partida",
             "modo_votacao": sala["modo_votacao"],
             "jogadores": sala["jogadores"],
-        })
+        }, sala)
         if not res.get("ok"):
             return jsonify(res), 400
 
@@ -498,7 +573,7 @@ def iniciar_sala(sala_id):
         registrar_evento_cronologico(sala, 1, historia_intro)
         salvar_snapshot_rodada(sala, 1)
         status_map = {j["id"]: "ativo" for j in sala["jogadores"]}
-        atribuir_tasks_fase(sala, ator_papel="senhor_dos_sonhos", status_map=status_map)
+        atribuir_tasks_fase(sala, ator_papel="senhor_dos_sonhos", status_map=status_map, fase_atual="habilidades")
         return jsonify({"ok": True, "sala_id": sala["id"]})
 
 
@@ -614,7 +689,7 @@ def agir_habilidade(sala_id):
                 "alvo_id": alvo_id,
                 "atributo": atributo,
                 "novo_valor": novo_valor,
-            })
+            }, sala)
             if not res_sab.get("ok"):
                 return jsonify({"ok": False, "erro": res_sab.get("erro", "Falha ao aplicar sabotagem.")}), 400
 
@@ -640,7 +715,11 @@ def agir_habilidade(sala_id):
         reg["categoria"] = sala["categoria_sorteada"]
         sala["respostas_enviadas"] = {}
         sala["mentira_pendente_rodada"] = False
-        sala["tasks_ativas"] = {}
+
+        # Após SD agir, atribuir tasks para todos os ativos (incluindo SD) enquanto aguardam fase pergunta
+        pub_check = prolog_estado_publico()
+        status_map = {int(p["id"]): p.get("status", "ativo") for p in pub_check.get("jogadores", [])}
+        atribuir_tasks_fase(sala, ator_papel="senhor_dos_sonhos", status_map=status_map, fase_atual="habilidades")
 
         return jsonify({"ok": True, "fase": sala["fase"], "categoria": sala["categoria_sorteada"]})
 
@@ -651,13 +730,13 @@ def responder_pergunta(sala_id):
         sala = SALAS.get(sala_id.upper())
         if not sala:
             return jsonify({"ok": False, "erro": "Sala nao encontrada."}), 404
-        if sala.get("fase") != "pergunta":
-            return jsonify({"ok": False, "erro": "Esta rodada não está mais na fase de respostas."}), 400
-
         dados = request.get_json(force=True)
         jid = int(dados.get("jogador_id"))
         if str(jid) in sala["respostas_enviadas"]:
             return jsonify({"ok": True, "fase": sala["fase"]})
+
+        if sala.get("fase") != "pergunta":
+            return jsonify({"ok": False, "erro": "Esta rodada não está mais na fase de respostas."}), 400
 
         raw_valor = str(dados.get("valor", "")).strip()
         pub = prolog_estado_publico()
@@ -672,6 +751,13 @@ def responder_pergunta(sala_id):
             valor = raw_valor
 
         meta_j = next((j for j in sala["jogadores"] if j["id"] == jid), None)
+        if not meta_j:
+            return jsonify({"ok": False, "erro": "Jogador inválido."}), 400
+        # Jogador preso ou morto não pode responder
+        pub_check = prolog_estado_publico()
+        status_jogador = next((p.get("status") for p in pub_check.get("jogadores", []) if int(p["id"]) == jid), "ativo")
+        if status_jogador != "ativo":
+            return jsonify({"ok": False, "erro": "Jogador preso ou eliminado não pode responder."}), 400
         est_jog = prolog_estado_jogador(jid)
         attrs_atuais = normalizar_atributos(est_jog, meta_j)
         cat = sala["categoria_sorteada"]
@@ -688,14 +774,14 @@ def responder_pergunta(sala_id):
                 "tipo": "mentira",
                 "sd_id": jid,
                 "valor": valor,
-            })
+            }, sala)
             if not res.get("ok"):
                 prolog_acao({
                     "tipo": "responder",
                     "rodada": rodada_prolog,
                     "jogador_id": jid,
                     "valor": valor_real,
-                })
+                }, sala)
 
             sala["mentira_usada"] = True
             sala["mentira_pendente_rodada"] = True
@@ -714,17 +800,17 @@ def responder_pergunta(sala_id):
                     "rodada": rodada_prolog,
                     "jogador_id": jid,
                     "valor": val_orig,
-                })
+                }, sala)
 
         sala["respostas_enviadas"][str(jid)] = valor
 
         ativos_ids = [str(j["id"]) for j in pub.get("jogadores", []) if j["status"] == "ativo"]
-        if all(aid in sala["respostas_enviadas"] for aid in ativos_ids):
+        if ativos_ids and all(aid in sala["respostas_enviadas"] for aid in ativos_ids):
             if sala.get("mentira_pendente_rodada"):
                 registrar_evento_cronologico(sala, rodada, "Aviso do Mestre: alguém mentiu nesta rodada!")
                 sala["mentira_pendente_rodada"] = False
 
-            rev = prolog_acao({"tipo": "revelar_respostas"})
+            rev = prolog_acao({"tipo": "revelar_respostas"}, sala)
             lista_rev = rev.get("dados", {}).get("respostas", [])
             respostas_rodada = []
             for item in lista_rev:
@@ -781,7 +867,7 @@ def votar_jogador(sala_id):
         rodada_atual = int(sala.get("rodada_atual", 1))
         ativos_ids = [str(j["id"]) for j in pub.get("jogadores", []) if j["status"] == "ativo"]
 
-        if all(aid in sala["votos_enviados"] for aid in ativos_ids):
+        if ativos_ids and all(aid in sala["votos_enviados"] for aid in ativos_ids):
             preso_antes = obter_preso_atual(sala, pub)
             reg = garantir_registro_rodada(sala, rodada_atual)
             votos_detalhe = []
@@ -810,7 +896,7 @@ def votar_jogador(sala_id):
                 for eid, v in sala["votos_enviados"].items()
             ]
             # Envia ao Prolog para aplicar a regra de maioria absoluta e atualizar status
-            prolog_acao({"tipo": "votar", "votos": lista_votos})
+            prolog_acao({"tipo": "votar", "votos": lista_votos}, sala)
 
             total_eleitores = len(sala["votos_enviados"])
             contagem = {}
@@ -838,7 +924,7 @@ def votar_jogador(sala_id):
                 registrar_evento_cronologico(sala, rodada_atual, msg_voto)
                 sala["fase"] = "fechamento"
                 status_map = {int(p["id"]): p.get("status", "ativo") for p in pub.get("jogadores", [])}
-                atribuir_tasks_fase(sala, ator_papel="detetive", status_map=status_map)
+                atribuir_tasks_fase(sala, ator_papel="detetive", status_map=status_map, fase_atual="fechamento")
                 return jsonify({"ok": True, "fase": sala["fase"]})
 
             mais_votado_m = next((j for j in sala["jogadores"] if j["id"] == mais_votado_id), None)
@@ -855,21 +941,11 @@ def votar_jogador(sala_id):
             reg["resultado_votacao"] = msg_voto
             registrar_evento_cronologico(sala, rodada_atual, msg_voto)
 
-            # Verifica se a eliminacao por voto ja encerra a partida imediatamente
-            pub_atualizado = prolog_estado_publico()
-            vencedor_imediato, motivo_imediato = avaliar_vitoria_partida(sala, pub_atualizado, rodada_atual)
-            if vencedor_imediato != "em_andamento":
-                sala["fase"] = "encerrada"
-                sala["tasks_ativas"] = {}
-                sala["motivo_fim"] = motivo_imediato
-                msg_fim = gerar_mensagem_encerramento(sala, vencedor_imediato, motivo_imediato)
-                sala["mensagem_fim"] = msg_fim
-                registrar_evento_cronologico(sala, rodada_atual, msg_fim)
-                return jsonify({"ok": True, "fase": "encerrada"})
-
+            # Nova regra: jogo NÃO encerra antecipadamente quando SD é votado para dormir
+            # A partida continua até o amanhecer (após rodada 5)
             sala["fase"] = "fechamento"
-            status_map = {int(p["id"]): p.get("status", "ativo") for p in pub_atualizado.get("jogadores", [])}
-            atribuir_tasks_fase(sala, ator_papel="detetive", status_map=status_map)
+            status_map = {int(p["id"]): p.get("status", "ativo") for p in pub.get("jogadores", [])}
+            atribuir_tasks_fase(sala, ator_papel="detetive", status_map=status_map, fase_atual="fechamento")
 
         return jsonify({"ok": True, "fase": sala["fase"]})
 
@@ -901,7 +977,7 @@ def investigar_acao(sala_id):
             "tipo": "investigar",
             "detetive_id": detetive_id,
             "alvo_id": alvo_id,
-        })
+        }, sala)
         if not res.get("ok"):
             return jsonify({"ok": False, "erro": res.get("erro", "Não foi possível investigar este participante.")}), 400
 
@@ -960,20 +1036,20 @@ def prisao_e_avancar(sala_id):
             if preso_antes and preso_antes["id"] == alvo_id:
                 return jsonify({"ok": False, "erro": f"{preso_antes['nome']} já está detido(a) e não pode ser preso(a) novamente."}), 400
 
-        if opcao == "prender" and preso_antes and preso_antes["id"] != alvo_id:
+        if opcao == "prender" and preso_antes is not None and preso_antes["id"] != alvo_id:
             prolog_acao({
                 "tipo": "prender",
                 "detetive_id": detetive_id,
                 "opcao": "libertar",
                 "alvo_id": preso_antes["id"],
-            })
+            }, sala)
 
         res_prisao = prolog_acao({
             "tipo": "prender",
             "detetive_id": detetive_id,
             "opcao": opcao,
             "alvo_id": alvo_id,
-        })
+        }, sala)
         if not res_prisao.get("ok"):
             return jsonify(res_prisao), 400
 
@@ -1028,7 +1104,7 @@ def prisao_e_avancar(sala_id):
             prolog_acao({
                 "tipo": "avancar_rodada",
                 "novo_horario": novo_horario,
-            })
+            }, sala)
 
         pub_depois = prolog_estado_publico()
 
@@ -1075,7 +1151,7 @@ def prisao_e_avancar(sala_id):
                     "tipo": "sono_permanente",
                     "sd_id": sono_pend["sd_id"],
                     "alvo_id": sono_pend["alvo_id"],
-                })
+                }, sala)
                 if res_sono.get("ok") and vitima:
                     sd_colocou_dormir_agora = True
                     sd_meta = next((j for j in sala["jogadores"] if j["id"] == sono_pend["sd_id"]), None)
@@ -1121,7 +1197,7 @@ def prisao_e_avancar(sala_id):
                     "horario": jogador_meta["horario"],
                     "profissao": jogador_meta["profissao"],
                     "item": jogador_meta["item"],
-                })
+                }, sala)
             salvar_snapshot_rodada(sala, nova_rodada)
 
             sala["categoria_sorteada"] = random.choice(CATEGORIAS)
@@ -1131,13 +1207,14 @@ def prisao_e_avancar(sala_id):
             sala["revelacao_atual"] = []
             sala["investigados_na_rodada"] = set()
 
-            status_map = {int(p["id"]): p.get("status", "ativo") for p in pub_depois.get("jogadores", [])}
+            sincronizar_status_prolog(sala)
+            status_map = {j["id"]: j.get("status", "ativo") for j in sala["jogadores"]}
             sd_meta = next((j for j in sala["jogadores"] if j["papel"] == "senhor_dos_sonhos"), None)
             sd_ativo = bool(sd_meta and status_map.get(sd_meta["id"], "ativo") == "ativo")
 
             if sd_ativo:
                 sala["fase"] = "habilidades"
-                atribuir_tasks_fase(sala, ator_papel="senhor_dos_sonhos", status_map=status_map)
+                atribuir_tasks_fase(sala, ator_papel="senhor_dos_sonhos", status_map=status_map, fase_atual="habilidades")
             else:
                 sala["fase"] = "pergunta"
                 sala["tasks_ativas"] = {}
@@ -1189,6 +1266,9 @@ def estado_da_sala(sala_id):
                     for j in sala["jogadores"]
                 ],
             }
+            ocupados_lobby = limpar_ocupacoes_expiradas(sala)
+            conectados_lobby = len(ocupados_lobby)
+            total_jogadores = len(sala["jogadores"])
             resposta_lobby = {
                 "ok": True,
                 "sala": {
@@ -1204,6 +1284,8 @@ def estado_da_sala(sala_id):
                     "respostas_count": 0,
                     "votos_count": 0,
                     "ativos_count": 5,
+                    "conectados_count": conectados_lobby,
+                    "total_jogadores": total_jogadores,
                     "jogadores_meta": [
                         {"id": j["id"], "nome": j["nome"], "papel": "oculto"}
                         for j in sala["jogadores"]
@@ -1213,6 +1295,7 @@ def estado_da_sala(sala_id):
                     "historico_rodadas": [],
                     "motivo_fim": "",
                     "mensagem_fim": "",
+                    "jogadores_ocupados": ocupados_lobby,
                 },
                 "publico": pub_lobby,
             }
@@ -1223,6 +1306,7 @@ def estado_da_sala(sala_id):
                     "id": jid,
                     "nome": meta_j["nome"] if meta_j else f"Jogador {jid}",
                     "papel": "oculto",
+                    "genero": meta_j.get("genero", "masculino") if meta_j else "masculino",
                     "status": "aguardando",
                     "atributos": {},
                     "historico_privado": [],
@@ -1267,6 +1351,9 @@ def estado_da_sala(sala_id):
         ativos_count = sum(1 for p in pub.get("jogadores", []) if p.get("status") == "ativo")
         revelacao_segura = sala["revelacao_atual"] if sala["fase"] in ("revelacao", "votacao", "fechamento", "encerrada") else []
 
+        ocupados_limpos = limpar_ocupacoes_expiradas(sala)
+        conectados_count = len(ocupados_limpos)
+        total_jogadores = len(sala["jogadores"])
         resposta = {
             "ok": True,
             "sala": {
@@ -1282,6 +1369,8 @@ def estado_da_sala(sala_id):
                 "respostas_count": len(sala.get("respostas_enviadas", {})),
                 "votos_count": len(sala.get("votos_enviados", {})),
                 "ativos_count": ativos_count,
+                "conectados_count": conectados_count,
+                "total_jogadores": total_jogadores,
                 "jogadores_meta": jogadores_meta,
                 "tasks_concluidas": sala["tasks_concluidas"],
                 "opcoes_rodada": opcoes_da_rodada(cenario_id, rodada_atual),
@@ -1291,6 +1380,7 @@ def estado_da_sala(sala_id):
                 "historico_rodadas": historico_rodadas,
                 "motivo_fim": sala.get("motivo_fim", ""),
                 "mensagem_fim": sala.get("mensagem_fim", ""),
+                "jogadores_ocupados": ocupados_limpos,
             },
             "publico": pub,
         }
@@ -1303,6 +1393,7 @@ def estado_da_sala(sala_id):
             if meta_j:
                 est_jog["papel"] = meta_j["papel"]
                 est_jog.setdefault("nome", meta_j["nome"])
+                est_jog["genero"] = meta_j.get("genero", "masculino")
             est_jog["atributos"] = normalizar_atributos(est_jog, meta_j)
 
             if isinstance(est_jog.get("historico_privado"), list):
