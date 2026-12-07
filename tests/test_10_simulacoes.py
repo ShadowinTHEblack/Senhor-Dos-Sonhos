@@ -25,6 +25,7 @@ sys.path.insert(0, str(ROOT / "Server"))
 
 from app import app as server_app, SALAS, PROLOG_POOL, opcoes_da_rodada  # noqa: E402  (para obter o test_client)
 from services.prolog_client import PrologRoomPool  # noqa: E402
+from config.scenarios import obter_cenario  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Config
@@ -976,6 +977,96 @@ def simulacao_10_caotica_aleatoria():
         sim.close()
 
 
+def simulacao_12_observatorio():
+    """Sim 12: Partida completa no cenário Observatório Astronômico."""
+    print("\n[SIM 12] Partida no Observatório Astronômico")
+    sim = SalaSimulacao(cenario="observatorio")
+    try:
+        sim.iniciar()
+
+        # Verificar que o cenário foi aplicado corretamente
+        assert sim.sala.get("cenario") == "observatorio", f"Cenário incorreto: {sim.sala.get('cenario')}"
+        cenario_config = obter_cenario("observatorio")
+        assert cenario_config.get("item_especial_sd") == "lente_de_quartzo", f"Item especial SD incorreto no config: {cenario_config.get('item_especial_sd')}"
+        
+        # R1-R3: Jogar 3 rodadas completas
+        for rodada in range(1, 4):
+            print(f"  Rodada {rodada}...")
+            
+            # Fase habilidades: SD pular
+            assert_http_ok(*sim.usar_habilidade("pular", sd_id=sim.sd["id"]), f"S12 R{rodada} habilidade pular")
+            
+            # Fase pergunta: todos respondem verdadeiro
+            for j in sim.jogadores:
+                if sim.status_por_id(j["id"]) == "ativo":
+                    st, data = sim.responder(j["id"], f"resp_r{rodada}_j{j['id']}")
+                    assert st == 200, f"S12 R{rodada} responder {j['nome']}: {st} {data}"
+            
+            # Abrir votação e todos se abstêm
+            assert_http_ok(*sim.abrir_votacao(), f"S12 R{rodada} abrir_votacao")
+            for j in sim.jogadores:
+                if sim.status_por_id(j["id"]) == "ativo":
+                    assert_http_ok(*sim.votar(j["id"], "abstencao"), f"S12 R{rodada} votar {j['nome']}")
+            
+            # Avançar rodada
+            detetive_ativo = sim.detetive if sim.status_por_id(sim.detetive["id"]) == "ativo" else sim.sd
+            assert_http_ok(*sim.prisao_e_avancar(detetive_ativo["id"], "manter_ou_nao_alterar", 0),
+                           f"S12 R{rodada} avancar")
+
+        # Verificar que não encerrou precocemente
+        st, data = sim.estado()
+        assert data.get("sala", {}).get("fase") != "encerrada", f"S12 partida encerrou precocemente: {data}"
+        
+        print("  PASSED: Cenário Observatório Astronômico jogável por 3 rodadas.")
+    finally:
+        sim.close()
+
+
+def simulacao_13_museu():
+    """Sim 13: Partida completa no cenário Museu de Antiguidades."""
+    print("\n[SIM 13] Partida no Museu de Antiguidades")
+    sim = SalaSimulacao(cenario="museu")
+    try:
+        sim.iniciar()
+
+        # Verificar que o cenário foi aplicado corretamente
+        assert sim.sala.get("cenario") == "museu", f"Cenário incorreto: {sim.sala.get('cenario')}"
+        cenario_config = obter_cenario("museu")
+        assert cenario_config.get("item_especial_sd") == "lupa_de_joalheiro", f"Item especial SD incorreto no config: {cenario_config.get('item_especial_sd')}"
+        
+        # R1-R3: Jogar 3 rodadas completas
+        for rodada in range(1, 4):
+            print(f"  Rodada {rodada}...")
+            
+            # Fase habilidades: SD pular
+            assert_http_ok(*sim.usar_habilidade("pular", sd_id=sim.sd["id"]), f"S13 R{rodada} habilidade pular")
+            
+            # Fase pergunta: todos respondem verdadeiro
+            for j in sim.jogadores:
+                if sim.status_por_id(j["id"]) == "ativo":
+                    st, data = sim.responder(j["id"], f"resp_r{rodada}_j{j['id']}")
+                    assert st == 200, f"S13 R{rodada} responder {j['nome']}: {st} {data}"
+            
+            # Abrir votação e todos se abstêm
+            assert_http_ok(*sim.abrir_votacao(), f"S13 R{rodada} abrir_votacao")
+            for j in sim.jogadores:
+                if sim.status_por_id(j["id"]) == "ativo":
+                    assert_http_ok(*sim.votar(j["id"], "abstencao"), f"S13 R{rodada} votar {j['nome']}")
+            
+            # Avançar rodada
+            detetive_ativo = sim.detetive if sim.status_por_id(sim.detetive["id"]) == "ativo" else sim.sd
+            assert_http_ok(*sim.prisao_e_avancar(detetive_ativo["id"], "manter_ou_nao_alterar", 0),
+                           f"S13 R{rodada} avancar")
+
+        # Verificar que não encerrou precocemente
+        st, data = sim.estado()
+        assert data.get("sala", {}).get("fase") != "encerrada", f"S13 partida encerrou precocemente: {data}"
+        
+        print("  PASSED: Cenário Museu de Antiguidades jogável por 3 rodadas.")
+    finally:
+        sim.close()
+
+
 # ---------------------------------------------------------------------------
 # Execução
 # ---------------------------------------------------------------------------
@@ -992,6 +1083,8 @@ SIMULACOES = [
     ("Sim 9 - Bloqueio de Jogadores Presos", simulacao_9_bloqueio_jogadores_presos),
     ("Sim 10 - Partida Aleatória Caótica", simulacao_10_caotica_aleatoria),
     ("Sim 11 - Detetive Investigando Jogador Preso", simulacao_10_investigar_preso),
+    ("Sim 12 - Cenário Observatório Astronômico", simulacao_12_observatorio),
+    ("Sim 13 - Cenário Museu de Antiguidades", simulacao_13_museu),
 ]
 
 
@@ -1019,8 +1112,8 @@ def main():
             passed += 1
 
     print("-" * 60)
-    print(f"Resultado: {passed}/11 PASSED")
-    if passed == 11:
+    print(f"Resultado: {passed}/13 PASSED")
+    if passed == 13:
         print("TODAS AS SIMULAÇÕES PASSARAM!")
         sys.exit(0)
     else:
